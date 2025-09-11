@@ -1,4 +1,5 @@
 from random import shuffle
+import multiprocessing as mp
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -19,10 +20,11 @@ from splitters import scaffold_split, random_split, random_scaffold_split
 import pandas as pd
 from util import MaskAtom
 from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_pool
-from tensorboardX import SummaryWriter
+from torch.utils.tensorboard import SummaryWriter
 import timeit
-
-triplet_loss = nn.TripletMarginLoss(margin=0.0, p=2)
+from vqvae import VectorQuantizer
+    
+triplet_loss = nn.TripletMarginLoss(margin=1e-6, p=2)
 criterion = nn.CrossEntropyLoss()
 
 class graphcl(nn.Module):
@@ -55,60 +57,11 @@ class graphcl(nn.Module):
         loss = triplet_loss(x, x1, x2)
         return loss
 
-class VectorQuantizer(nn.Module):
-    """
-    VQ-VAE layer: Input any tensor to be quantized. 
-    Args:
-        embedding_dim (int): the dimensionality of the tensors in the
-          quantized space. Inputs to the modules must be in this format as well.
-        num_embeddings (int): the number of vectors in the quantized space.
-        commitment_cost (float): scalar which controls the weighting of the loss terms.
-    """
-    def __init__(self, embedding_dim, num_embeddings, commitment_cost):
-        super().__init__()
-        self.embedding_dim = embedding_dim
-        self.num_embeddings = num_embeddings
-        self.commitment_cost = commitment_cost
-        
-        # initialize embeddings
-        self.embeddings = nn.Embedding(self.num_embeddings, self.embedding_dim)
-        
-    def forward(self, x):
-        encoding_indices = self.get_code_indices(x) 
-        print(encoding_indices[:5])
-        quantized = self.quantize(encoding_indices)
-        quantized = quantized.view_as(x) 
-        # embedding loss: move the embeddings towards the encoder's output
-        q_latent_loss = F.mse_loss(quantized, x.detach())
-        # commitment loss
-        e_latent_loss = F.mse_loss(x, quantized.detach())
-        loss = q_latent_loss + self.commitment_cost * e_latent_loss
-        # Straight Through Estimator
-        quantized = x + (quantized - x).detach().contiguous()
-
-        return quantized, loss
-    
-    def get_code_indices(self, flat_x):
-        # compute L2 distance
-        distances = (
-            torch.sum(flat_x ** 2, dim=1, keepdim=True) +
-            torch.sum(self.embeddings.weight ** 2, dim=1) -
-            2. * torch.matmul(flat_x, self.embeddings.weight.t())
-        ) # [N, M]
-        encoding_indices = torch.argmin(distances, dim=1) # [N,]
-        return encoding_indices
-    
-    def quantize(self, encoding_indices):
-        """Returns embedding tensor for a batch of indices."""
-        return self.embeddings(encoding_indices)
-
-    def from_pretrained(self, model_file):
-        self.load_state_dict(torch.load(model_file))
 
 def compute_accuracy(pred, target):
     return float(torch.sum(torch.max(pred.detach(), dim = 1)[1] == target).cpu().item())/len(pred)
 
-def train(args, epoch, model_list, tokenizer, dataset, optimizer_list, device):
+def train(args, epoch, model_list, tokenizer,vq_layer, dataset, optimizer_list, device):
     model, linear_pred_atoms1, linear_pred_bonds1, linear_pred_atoms2, linear_pred_bonds2 = model_list
     optimizer_model, optimizer_linear_pred_atoms1, optimizer_linear_pred_bonds1, optimizer_linear_pred_atoms2, optimizer_linear_pred_bonds2 = optimizer_list
     model.train()
@@ -120,9 +73,13 @@ def train(args, epoch, model_list, tokenizer, dataset, optimizer_list, device):
     loss_accum = 0
     acc_node_accum = 0
     acc_edge_accum = 0
+    
+    g = torch.Generator(); g.manual_seed(args.seed if hasattr(args, "seed") else 0)
+    perm = torch.randperm(len(dataset), generator=g).tolist()
+    from torch.utils.data import Subset
+    dataset1 = Subset(dataset, perm)
+    dataset2 = Subset(dataset, perm)
 
-    dataset1 = dataset.shuffle()
-    dataset2 = copy.deepcopy(dataset1)
     loader1 = DataLoaderMaskingPred(dataset1, batch_size=args.batch_size, shuffle = False, num_workers = args.num_workers, mask_rate=args.mask_rate1, mask_edge=args.mask_edge)
     loader2 = DataLoaderMaskingPred(dataset2, batch_size=args.batch_size, shuffle = False, num_workers = args.num_workers, mask_rate=args.mask_rate2, mask_edge=args.mask_edge)
 
@@ -135,14 +92,22 @@ def train(args, epoch, model_list, tokenizer, dataset, optimizer_list, device):
         node_rep2, graph_rep2 = model.forward_cl(batch2.x, batch2.edge_index, batch2.edge_attr, batch2.batch)
         loss_cl = model.loss_cl(graph_rep1, graph_rep2)
         with torch.no_grad():
-            batch_origin_x = copy.deepcopy(batch1.x)
+            batch_origin_x = batch1.x.clone()
             batch_origin_x[batch1.masked_atom_indices] = batch1.mask_node_label
-            batch_origin_edge = copy.deepcopy(batch1.edge_attr)
+            batch_origin_edge = batch1.edge_attr.clone()
             batch_origin_edge[batch1.connected_edge_indices] = batch1.mask_edge_label   
             batch_origin_edge[batch1.connected_edge_indices + 1] = batch1.mask_edge_label         
-            atom_ids = tokenizer.get_codebook_indices(batch_origin_x, batch1.edge_index, batch_origin_edge)
-            labels1 = atom_ids[batch1.masked_atom_indices]
-            labels2 = atom_ids[batch2.masked_atom_indices]
+            atom_ids = tokenizer.get_codebook_indices(batch_origin_x, batch1.edge_index, batch_origin_edge,vq_layer)
+            labels1 = atom_ids[batch1.masked_atom_indices].long()
+            labels2 = atom_ids[batch2.masked_atom_indices].long()
+            # shapes must match the checkpoint you load
+            assert vq_layer.embeddings.weight.size(0) == args.num_tokens, \
+            f"Vocab mismatch: expected {args.num_tokens}, got {vq_layer.embeddings.weight.size(0)}"
+            assert vq_layer.embeddings.weight.size(1) == args.emb_dim, \
+            f"Vocab mismatch: expected {args.emb_dim}, got {vq_layer.embeddings.weight.size(1)}"
+            print("Batch", step, "labels1 range:",
+            labels1.min().item(), labels1.max().item(), "of", args.num_tokens)
+
             _, graph_rep = model.forward_cl(batch_origin_x, batch1.edge_index, batch_origin_edge, batch1.batch)
         loss_tri = model.loss_tri(graph_rep, graph_rep1, graph_rep2)
         loss_tricl = loss_cl + 0.1 * loss_tri
@@ -241,10 +206,17 @@ def main():
     dataset = MoleculeDataset("./dataset/" + args.dataset, dataset=args.dataset) 
     gnn = GNN(args.num_layer, args.emb_dim, JK = args.JK, drop_ratio = args.dropout_ratio, gnn_type = args.gnn_type)
     model = graphcl(gnn).to(device)
-    codebook = VectorQuantizer(args.emb_dim, args.num_tokens, commitment_cost = 0.25).to(device)
-    codebook.from_pretrained(f"./checkpoints/vqquantizer.pth")
+    # make sure the paramaters are frozen
     tokenizer = DiscreteGNN(args.num_layer, args.emb_dim, args.num_tokens, gnn_type = args.gnn_type).to(device)
     tokenizer.from_pretrained(f"./checkpoints/vqencoder.pth")
+    for p in tokenizer.parameters():
+        p.requires_grad =  False
+
+    vq_layer = VectorQuantizer(args.emb_dim, args.num_tokens, commitment_cost = 0.25).to(device)
+    vq_layer.from_pretrained(f"./checkpoints/vqquantizer.pth")
+    for p in vq_layer.parameters():
+        p.requires_grad = False
+    
     if not args.input_model_file == "":
         model.gnn.from_pretrained(args.input_model_file)
 
@@ -265,17 +237,18 @@ def main():
     train_acc_list = []
     train_loss_list = []
 
-    for epoch in range(1, args.epochs+1):
-        print("====epoch " + str(epoch))
+    for epoch in range(1, args.epochs+1,5):
+        # print("====epoch==== " + str(epoch))
         train_loss, train_acc_atom, train_acc_bond = train(args, epoch, model_list, tokenizer, dataset, optimizer_list, device)
-        print(train_loss, train_acc_atom, train_acc_bond)
+        # print(train_loss, train_acc_atom, train_acc_bond)
         train_loss_list.append(train_loss)
         train_acc_list.append(train_acc_atom)    
+    if not args.output_model_file == "":
+        torch.save(model.gnn.state_dict(), args.output_model_file + f"Mole-BERT.pth")
     df = pd.DataFrame({'train_acc':train_acc_list,'train_loss':train_loss_list})
     df.to_csv('./logs/logs.csv')   
 
-    if not args.output_model_file == "":
-        torch.save(model.gnn.state_dict(), args.output_model_file + f"Mole-BERT.pth")
+    
 
 if __name__ == "__main__":
     main()

@@ -41,11 +41,19 @@ class DataLoaderMaskingPred(torch.utils.data.DataLoader):
             shuffle,
             collate_fn=self.collate_fn,
             **kwargs)
-    
-    def collate_fn(self, batches):
+
+    def collate_fn(self, batch):# this turns samples into batches
         # batchs_origin = batches
-        batchs = [self._transform(x) for x in batches]
-        return BatchMasking.from_data_list(batchs)
+
+        #transformed is a list of Data objects (one data obj per mol); each data obj has Normal graph info + masking metadata added by MaskAtom ():masked_atom_indices + mask_node_label + (if mask_edge=1) connected_edge_indices, mask_edge_label
+        #Data(
+        #     x = node_features,        # [num_nodes, num_node_features]
+        #     edge_index = edge_index,  # [2, num_edges]
+        #     edge_attr = edge_features,# [num_edges, num_edge_features]
+        #     y = label                 # optional, [num_graphs, *]
+        # )
+        transformed = [self._transform(x) for x in batch]
+        return BatchMasking.from_data_list(transformed)
         
 class DataLoaderMasking(torch.utils.data.DataLoader):
     r"""Data loader which merges data objects from a

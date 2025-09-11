@@ -1,0 +1,40 @@
+# Byte-compiled / cache files
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# Virtual environment
+.env/
+.venv/
+env/
+venv/
+*.egg-info/
+
+# PyTorch & training artifacts
+*.pt
+*.pth
+*.ckpt
+checkpoints/
+logs/
+runs/
+
+# Data
+dataset/*/raw/
+dataset/*/processed/
+*.csv
+*.tsv
+
+# OS / IDE stuff
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Build
+build/
+dist/
