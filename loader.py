@@ -61,6 +61,7 @@ def mol_to_graph_data_obj_simple(mol):
     """
     # atoms
     num_atom_features = 2   # atom type,  chirality tag
+    assert mol is not None, "mol is None"
     atom_features_list = []
     for atom in mol.GetAtoms():
         atom_feature = [allowable_features['possible_atomic_num_list'].index(
@@ -468,65 +469,82 @@ class MoleculeDataset(InMemoryDataset):
         elif self.dataset == 'tox21':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_tox21_dataset(self.raw_paths[0])
+            bad= 0 
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 ## convert aromatic bonds to double bonds
                 #Chem.SanitizeMol(rdkit_mol,
                                  #sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor(labels[i, :])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor(labels[i, :])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
 
         elif self.dataset == 'hiv':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_hiv_dataset(self.raw_paths[0])
+            bad= 0 
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor([labels[i]])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
-
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor([labels[i]])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
         elif self.dataset == 'bace':
             smiles_list, rdkit_mol_objs, folds, labels = \
                 _load_bace_dataset(self.raw_paths[0])
+            bad=0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor([labels[i]])
-                data.fold = torch.tensor([folds[i]])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
-
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor([labels[i]])
+                    data.fold = torch.tensor([folds[i]])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
         elif self.dataset == 'bbbp':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_bbbp_dataset(self.raw_paths[0])
+            bad=0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
-                if rdkit_mol != None:
+                try:
                     # # convert aromatic bonds to double bonds
                     # Chem.SanitizeMol(rdkit_mol,
                     #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
@@ -538,14 +556,20 @@ class MoleculeDataset(InMemoryDataset):
                     data.y = torch.tensor([labels[i]])
                     data_list.append(data)
                     data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
 
         elif self.dataset == 'clintox':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_clintox_dataset(self.raw_paths[0])
+            bad = 0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
-                if rdkit_mol != None:
+                bad=0
+                try:
                     # # convert aromatic bonds to double bonds
                     # Chem.SanitizeMol(rdkit_mol,
                     #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
@@ -557,42 +581,57 @@ class MoleculeDataset(InMemoryDataset):
                     data.y = torch.tensor(labels[i, :])
                     data_list.append(data)
                     data_smiles_list.append(smiles_list[i])
-
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
         elif self.dataset == 'esol':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_esol_dataset(self.raw_paths[0])
+            bad=0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor([labels[i]])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
-
+                bad=0
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor([labels[i]])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
         elif self.dataset == 'freesolv':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_freesolv_dataset(self.raw_paths[0])
+            bad=0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor([labels[i]])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor([labels[i]])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
 
         elif self.dataset == 'lipophilicity':
             smiles_list, rdkit_mol_objs, labels = \
@@ -603,32 +642,44 @@ class MoleculeDataset(InMemoryDataset):
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor([labels[i]])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
-
+                bad=0
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor([labels[i]])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
         elif self.dataset == 'muv':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_muv_dataset(self.raw_paths[0])
+            bad=0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor(labels[i, :])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
+                bad = 0
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor(labels[i, :])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
 
         elif self.dataset == 'pcba':
             smiles_list, rdkit_mol_objs, labels = \
@@ -680,28 +731,34 @@ class MoleculeDataset(InMemoryDataset):
         elif self.dataset == 'sider':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_sider_dataset(self.raw_paths[0])
+            bad = 0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
                 # # convert aromatic bonds to double bonds
                 # Chem.SanitizeMol(rdkit_mol,
                 #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
-                data = mol_to_graph_data_obj_simple(rdkit_mol)
-                # manually add mol id
-                data.id = torch.tensor(
-                    [i])  # id here is the index of the mol in
-                # the dataset
-                data.y = torch.tensor(labels[i, :])
-                data_list.append(data)
-                data_smiles_list.append(smiles_list[i])
-
+                try:
+                    data = mol_to_graph_data_obj_simple(rdkit_mol)
+                    # manually add mol id
+                    data.id = torch.tensor(
+                        [i])  # id here is the index of the mol in
+                    # the dataset
+                    data.y = torch.tensor(labels[i, :])
+                    data_list.append(data)
+                    data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
         elif self.dataset == 'toxcast':
             smiles_list, rdkit_mol_objs, labels = \
                 _load_toxcast_dataset(self.raw_paths[0])
+            bad=0
             for i in range(len(smiles_list)):
                 print(i)
                 rdkit_mol = rdkit_mol_objs[i]
-                if rdkit_mol != None:
+                try:
                     # # convert aromatic bonds to double bonds
                     # Chem.SanitizeMol(rdkit_mol,
                     #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
@@ -713,17 +770,22 @@ class MoleculeDataset(InMemoryDataset):
                     data.y = torch.tensor(labels[i, :])
                     data_list.append(data)
                     data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
 
         elif self.dataset == 'ptc_mr':
             input_path = self.raw_paths[0]
             input_df = pd.read_csv(input_path, sep=',', header=None, names=['id', 'label', 'smiles'])
             smiles_list = input_df['smiles']
             labels = input_df['label'].values
+            bad = 0 
             for i in range(len(smiles_list)):
                 print(i)
                 s = smiles_list[i]
                 rdkit_mol = AllChem.MolFromSmiles(s)
-                if rdkit_mol != None:  # ignore invalid mol objects
+                try:  # ignore invalid mol objects
                     # # convert aromatic bonds to double bonds
                     # Chem.SanitizeMol(rdkit_mol,
                     #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
@@ -734,6 +796,10 @@ class MoleculeDataset(InMemoryDataset):
                     data.y = torch.tensor([labels[i]])
                     data_list.append(data)
                     data_smiles_list.append(smiles_list[i])
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue
 
         elif self.dataset == 'mutag':
             smiles_path = os.path.join(self.root, 'raw', 'mutag_188_data.can')
@@ -742,11 +808,12 @@ class MoleculeDataset(InMemoryDataset):
             # labels_path = 'dataset/mutag/raw/mutag_188_target.txt'
             smiles_list = pd.read_csv(smiles_path, sep=' ', header=None)[0]
             labels = pd.read_csv(labels_path, header=None)[0].values
+            bad =0
             for i in range(len(smiles_list)):
                 print(i)
                 s = smiles_list[i]
                 rdkit_mol = AllChem.MolFromSmiles(s)
-                if rdkit_mol != None:  # ignore invalid mol objects
+                try: # ignore invalid mol objects
                     # # convert aromatic bonds to double bonds
                     # Chem.SanitizeMol(rdkit_mol,
                     #                  sanitizeOps=Chem.SanitizeFlags.SANITIZE_KEKULIZE)
@@ -757,8 +824,10 @@ class MoleculeDataset(InMemoryDataset):
                     data.y = torch.tensor([labels[i]])
                     data_list.append(data)
                     data_smiles_list.append(smiles_list[i])
-                    
-
+                except Exception as e:
+                    bad += 1
+                    print(f"invalid count {bad},error={e}")
+                    continue      
         else:
             raise ValueError('Invalid dataset name')
 
