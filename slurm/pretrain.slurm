@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=fine_tune
+#SBATCH --job-name=pretrain
 #SBATCH --partition=h100              # <-- from sinfo
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
@@ -30,4 +30,4 @@ if torch.cuda.is_available():
     print("GPU 0:", torch.cuda.get_device_name(0))
 PYINFO
 
-srun python Mole-BERT/pretrain_corrected.py --output_model_file corrected 
+srun python pretrain_corrected.py --output_model_file corrected_pretrain

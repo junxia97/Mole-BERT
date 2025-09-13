@@ -6,7 +6,6 @@ import matplotlib.pyplot as plt
 import argparse
 from loader import MoleculeDataset
 from dataloader import DataLoaderMasking, DataLoaderMaskingPred#, DataListLoader
-import copy
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -14,9 +13,6 @@ import torch.optim as optim
 from tqdm import tqdm
 import numpy as np
 from model import GNN, DiscreteGNN
-from sklearn.metrics import roc_auc_score
-
-from splitters import scaffold_split, random_split, random_scaffold_split
 import pandas as pd
 from util import MaskAtom
 from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_pool
@@ -239,7 +235,7 @@ def main():
 
     for epoch in range(1, args.epochs+1,5):
         # print("====epoch==== " + str(epoch))
-        train_loss, train_acc_atom, train_acc_bond = train(args, epoch, model_list, tokenizer, dataset, optimizer_list, device)
+        train_loss, train_acc_atom, train_acc_bond = train(args, epoch, model_list, tokenizer,vq_layer, dataset, optimizer_list, device)
         # print(train_loss, train_acc_atom, train_acc_bond)
         train_loss_list.append(train_loss)
         train_acc_list.append(train_acc_atom)    
