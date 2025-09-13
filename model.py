@@ -426,15 +426,15 @@ class DiscreteGNN(torch.nn.Module):
     @torch.no_grad()
     # [MOD-phase0]
     #the original codebook indices 
-    def get_codebook_indices(self,*argv):
-        logits = self(*argv)
-        codebook_indices = logits.argmax(dim = -1)
-        return codebook_indices
+    # def get_codebook_indices(self,*argv):
+    #     logits = self(*argv)
+    #     codebook_indices = logits.argmax(dim = -1)
+    #     return codebook_indices
 
-    # def get_codebook_indices(self, x,edge_index,edge_attr,vq_layer):
-        # h = self.forward(x,edge_index,edge_attr)
-        # tokens_ids = vq_layer.get_code_indices(x,h)
-        # return tokens_ids.long()
+    def get_codebook_indices(self, x,edge_index,edge_attr,vq_layer):
+        h = self.forward(x,edge_index,edge_attr)
+        tokens_ids = vq_layer.get_code_indices(x,h)
+        return tokens_ids.long()
 
         
 
