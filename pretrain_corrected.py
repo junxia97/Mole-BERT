@@ -19,6 +19,7 @@ from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_poo
 from torch.utils.tensorboard import SummaryWriter
 import timeit
 from vqvae import VectorQuantizer
+import os
     
 triplet_loss = nn.TripletMarginLoss(margin=1e-6, p=2)
 criterion = nn.CrossEntropyLoss()
@@ -233,16 +234,21 @@ def main():
     train_acc_list = []
     train_loss_list = []
 
-    for epoch in range(1, args.epochs+1,5):
+    for epoch in range(1, args.epochs+1):
         # print("====epoch==== " + str(epoch))
         train_loss, train_acc_atom, train_acc_bond = train(args, epoch, model_list, tokenizer,vq_layer, dataset, optimizer_list, device)
         # print(train_loss, train_acc_atom, train_acc_bond)
         train_loss_list.append(train_loss)
         train_acc_list.append(train_acc_atom)    
     if not args.output_model_file == "":
-        torch.save(model.gnn.state_dict(), args.output_model_file + f"Mole-BERT.pth")
-    df = pd.DataFrame({'train_acc':train_acc_list,'train_loss':train_loss_list})
-    df.to_csv('./corrected_pretrain/logs.csv')   
+        base_dir = "/work2/10797/yiyisuperyi/stampede3/Mole-BERT/model_gin" 
+        save_dir = os.path.join(base_dir,args.output_model_file)
+        os.makedirs(save_dir,exist_ok = True)
+        save_path = os.path.join(save_dir, "Mole-BERT.pth")    
+        torch.save(model.gnn.state_dict(), save_path)
+        log_path = os.path.join(save_dir,'logs.csv')
+        df = pd.DataFrame({'train_acc':train_acc_list,'train_loss':train_loss_list})
+        df.to_csv(log_path,index=False)   
 
     
 

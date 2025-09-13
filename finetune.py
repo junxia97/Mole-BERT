@@ -191,7 +191,7 @@ def main():
     val_acc_list = []
 
     if not args.filename == "":
-        fname = 'runs/finetune_cls_runseed' + str(args.runseed) + '/' + args.filename
+        fname = f"runs/finetune_corr/seed{args.runseed}/{args.filename}"
         #delete the directory if there exists one
         if os.path.exists(fname):
             shutil.rmtree(fname)
@@ -202,7 +202,7 @@ def main():
     best_val = float("-inf")
     best_epoch=-1
     best_ckpt_path = os.path.join(
-        os.getcwd(),
+        os.getcwd(),"correctd_finetune",
         f"{args.input_model_file or 'scratch'}_best_by_val_epoch.pth" 
     )
 
@@ -245,7 +245,7 @@ def main():
     # 1) Build a results directory
     exp_path = os.path.join(
         os.getcwd(),
-        f"{args.input_model_file or 'scratch'}_finetune_results",
+        f"{args.input_model_file or 'scratch'}_finetune_corr",
         args.dataset
     )
     os.makedirs(exp_path, exist_ok=True)

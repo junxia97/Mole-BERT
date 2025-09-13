@@ -30,4 +30,4 @@ if torch.cuda.is_available():
     print("GPU 0:", torch.cuda.get_device_name(0))
 PYINFO
 
-srun python finetune_ori.py --input_model_file Mole-BERT --filename toxcast --dataset toxcast
+srun python finetune.py --input_model_file Mole-BERT 
