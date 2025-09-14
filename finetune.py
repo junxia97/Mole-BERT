@@ -110,7 +110,7 @@ def main():
                         help='how the node features across layers are combined. last, sum, max or concat')
     parser.add_argument('--gnn_type', type=str, default="gin")
     parser.add_argument('--dataset', type=str, default = 'sider', help='root directory of dataset. For now, only classification.')
-    parser.add_argument('--input_model_file', type=str, default = 'None', help='filename to read the model (if there is any)')
+    parser.add_argument('--input_model_file', type=str, default = 'Mole-BERT', help='filename to read the model (if there is any)')
     parser.add_argument('--filename', type=str, default = '', help='output filename')
     parser.add_argument('--seed', type=int, default=42, help = "Seed for splitting the dataset.")
     parser.add_argument('--runseed', type=int, default=0, help = "Seed for minibatch selection, random initialization.")
@@ -174,7 +174,7 @@ def main():
     model = GNN_graphpred(args.num_layer, args.emb_dim, num_tasks, JK = args.JK, drop_ratio = args.dropout_ratio, graph_pooling = args.graph_pooling, gnn_type = args.gnn_type)
     if not args.input_model_file == "None":
         print(f'Not from scratch and loading {args.input_model_file}')
-        model.from_pretrained('model_gin/{}.pth'.format(args.input_model_file))
+        model.from_pretrained('model_gin/corrected_pretrain/{}.pth'.format(args.input_model_file))
     
     model.to(device)
     #set up optimizer
@@ -202,11 +202,10 @@ def main():
     best_val = float("-inf")
     best_epoch=-1
     best_ckpt_path = os.path.join(
-        os.getcwd(),"correctd_finetune",
-        f"{args.input_model_file or 'scratch'}_best_by_val_epoch.pth" 
+        os.getcwd(),"checkpoints","correctd_finetune",
+        f"{args.dataset or 'scratch'}_best_by_val_epoch.pth" 
     )
-
-
+    os.makedirs(os.path.dirname(best_ckpt_path),exist_ok=True) #create folder path
     for epoch in range(1, args.epochs+1):
         print("====epoch " + str(epoch))
         
@@ -245,7 +244,7 @@ def main():
     # 1) Build a results directory
     exp_path = os.path.join(
         os.getcwd(),
-        f"{args.input_model_file or 'scratch'}_finetune_corr",
+        "corrected_finetune_logs",
         args.dataset
     )
     os.makedirs(exp_path, exist_ok=True)

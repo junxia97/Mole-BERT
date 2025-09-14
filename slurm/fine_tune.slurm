@@ -1,10 +1,10 @@
 #!/bin/bash
-#SBATCH --job-name=fine_tune
+#SBATCH --job-name=fine_tune_sider
 #SBATCH --partition=h100              # <-- from sinfo
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --time=2:00:00
+#SBATCH --time=24:00:00
 #SBATCH --account=TG-CIS230410        # <-- your allocation from submit banner
 #SBATCH --chdir=/work2/10797/yiyisuperyi/stampede3/Mole-BERT
 #SBATCH --output=logs/finetune_%j.out
@@ -30,4 +30,4 @@ if torch.cuda.is_available():
     print("GPU 0:", torch.cuda.get_device_name(0))
 PYINFO
 
-srun python finetune.py --input_model_file Mole-BERT 
+srun python finetune.py --input_model_file Mole-BERT --dataset toxcast
