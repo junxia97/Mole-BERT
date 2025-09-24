@@ -20,30 +20,33 @@ import numpy as np
 from model import GNN, GNN_graphpred
 from sklearn.metrics import roc_auc_score
 
-from splitters import scaffold_split
+from splitters import scaffold_split, random_scaffold_split,random_split
 import pandas as pd
 import os
 import shutil
-from tensorboardX import SummaryWriter
+from torch.utils.tensorboard import SummaryWriter
 
 criterion = nn.BCEWithLogitsLoss(reduction = "none")
+# this is the  Binary Cross-Entropy with Logits Loss
 
 def train(args, epoch, model, device, loader, optimizer):
     model.train()
     epoch_iter = tqdm(loader, desc="Iteration")
     for step, batch in enumerate(epoch_iter):
         batch = batch.to(device)
-        pred, node_representation = model(batch.x, batch.edge_index, batch.edge_attr, batch.batch)
-        y = batch.y.view(pred.shape).to(torch.float64)
+        pred, node_representation = model(batch.x, batch.edge_index, batch.edge_attr, batch.batch) #pred:depend on num_tasks, usually a/several logit(s)
+        y = batch.y.view(pred.shape).to(torch.float64) # view reshapes the tensor without copying data
 
         #Whether y is non-null or not.
-        is_valid = y**2 > 0
+        is_valid = y**2 > 0 #mask 
         #Loss matrix
-        loss_mat = criterion(pred.double(), (y+1)/2)
+        loss_mat = criterion(pred.double(), (y+1)/2) # the binary loss expect y to be (0,1) while orginal y falls within [-1,1]
         #loss matrix after removing null target
         loss_mat = torch.where(is_valid, loss_mat, torch.zeros(loss_mat.shape).to(loss_mat.device).to(loss_mat.dtype))  
         optimizer.zero_grad()
-        loss = torch.sum(loss_mat)/torch.sum(is_valid)
+        loss = torch.sum(loss_mat)/torch.sum(is_valid) # loss = sum of valid losses /  number of valid entries
+        #issue with this loss method: different tasks can have different difficult levels. easier ones might dominate
+        #FIXME: Instead of averaging over all valid labels globally, compute average per task, then average across tasks.→ Prevents tasks with more labels from #dominating.
         loss.backward()
         optimizer.step()
         epoch_iter.set_description(f"Epoch: {epoch} tloss: {loss:.4f}")
@@ -63,7 +66,7 @@ def eval(args, model, device, loader):
         y_true.append(batch.y.view(pred.shape))
         y_scores.append(pred)
 
-    y_true = torch.cat(y_true, dim = 0).cpu().numpy()
+    y_true = torch.cat(y_true, dim = 0).cpu().numpy() #dim=0 means stack vertically
     y_scores = torch.cat(y_scores, dim = 0).cpu().numpy()
 
     roc_list = []
@@ -83,7 +86,7 @@ def eval(args, model, device, loader):
 def main():
     # Training settings
     parser = argparse.ArgumentParser(description='PyTorch implementation of pre-training of graph neural networks')
-    parser.add_argument('--device', type=int, default=7,
+    parser.add_argument('--device', type=int, default=0,
                         help='which gpu to use if any (default: 0)')
     parser.add_argument('--batch_size', type=int, default=32,
                         help='input batch size for training (default: 32)')
@@ -107,7 +110,7 @@ def main():
                         help='how the node features across layers are combined. last, sum, max or concat')
     parser.add_argument('--gnn_type', type=str, default="gin")
     parser.add_argument('--dataset', type=str, default = 'sider', help='root directory of dataset. For now, only classification.')
-    parser.add_argument('--input_model_file', type=str, default = 'None', help='filename to read the model (if there is any)')
+    parser.add_argument('--input_model_file', type=str, default = 'Mole-BERT', help='filename to read the model (if there is any)')
     parser.add_argument('--filename', type=str, default = '', help='output filename')
     parser.add_argument('--seed', type=int, default=42, help = "Seed for splitting the dataset.")
     parser.add_argument('--runseed', type=int, default=0, help = "Seed for minibatch selection, random initialization.")
@@ -170,8 +173,8 @@ def main():
     #set up model
     model = GNN_graphpred(args.num_layer, args.emb_dim, num_tasks, JK = args.JK, drop_ratio = args.dropout_ratio, graph_pooling = args.graph_pooling, gnn_type = args.gnn_type)
     if not args.input_model_file == "None":
-        print('Not from scratch')
-        model.from_pretrained('model_gin/{}.pth'.format(args.input_model_file))
+        print(f'Not from scratch and loading {args.input_model_file}')
+        model.from_pretrained('model_gin/corrected_pretrain/{}.pth'.format(args.input_model_file))
     
     model.to(device)
     #set up optimizer
@@ -186,19 +189,27 @@ def main():
 
     train_acc_list = []
     val_acc_list = []
-    test_acc_list = []
 
     if not args.filename == "":
-        fname = 'runs/finetune_cls_runseed' + str(args.runseed) + '/' + args.filename
+        fname = f"runs/finetune_corr/seed{args.runseed}/{args.filename}"
         #delete the directory if there exists one
         if os.path.exists(fname):
             shutil.rmtree(fname)
             print("removed the existing file.")
         writer = SummaryWriter(fname)
 
+    # --- Best-by-validation tracking ---
+    best_val = float("-inf")
+    best_epoch=-1
+    best_ckpt_path = os.path.join(
+        os.getcwd(),"checkpoints","correctd_finetune",
+        f"{args.dataset or 'scratch'}_best_by_val_epoch.pth" 
+    )
+    os.makedirs(os.path.dirname(best_ckpt_path),exist_ok=True) #create folder path
     for epoch in range(1, args.epochs+1):
         print("====epoch " + str(epoch))
         
+        # train one epoch
         train(args, epoch, model, device, train_loader, optimizer)
 
         print("====Evaluation")
@@ -208,35 +219,56 @@ def main():
             print("omit the training accuracy computation")
             train_acc = 0
         val_acc = eval(args, model, device, val_loader)
-        test_acc = eval(args, model, device, test_loader)
-
-        print("train: %f val: %f test: %f" %(train_acc, val_acc, test_acc))
-        val_acc_list.append(val_acc)
-        test_acc_list.append(test_acc)
+        #3) Logging
+        print("train: %f val: %f" %(train_acc, val_acc))
         train_acc_list.append(train_acc)
-
+        val_acc_list.append(val_acc)
+        
         if not args.filename == "":
             writer.add_scalar('data/train auc', train_acc, epoch)
             writer.add_scalar('data/val auc', val_acc, epoch)
-            writer.add_scalar('data/test auc', test_acc, epoch)
+        
+        #keep the best checkpoint by validation 
+        if val_acc > best_val:
+            best_val =val_acc
+            best_epoch = epoch
+            torch.save(model.state_dict(),best_ckpt_path)
+    #use the best epoch to test test dataset
+    assert os.path.exists(best_ckpt_path), "Best checkpoint path not found"
+    model.load_state_dict(torch.load(best_ckpt_path,map_location = device))
+    model.to(device)
+    test_acc = eval(args, model, device, test_loader)
+    print(f'Best epoch:{best_epoch}', best_val)
+    print(f"Final test_acc (val-selected ckpt): {test_acc:.6f}")
+    
+    # 1) Build a results directory
+    exp_path = os.path.join(
+        os.getcwd(),
+        "corrected_finetune_logs",
+        args.dataset
+    )
+    os.makedirs(exp_path, exist_ok=True)
 
-    print('Best epoch:', val_acc_list.index(max(val_acc_list)))
-    print('Best auc: ', test_acc_list[val_acc_list.index(max(val_acc_list))])
-
-    exp_path = os.getcwd() + '/{}_results/{}/'.format(args.input_model_file, args.dataset)
-    if not os.path.exists(exp_path):
-        os.makedirs(exp_path)
-
-    df = pd.DataFrame({'train':train_acc_list,'valid':val_acc_list,'test':test_acc_list})
-    df.to_csv(exp_path + 'seed{}.csv'.format(args.runseed))
-
-    logs = 'Dataset:{}, Seed:{}, Best Epoch:{}, Best Acc:{:.5f}'.format(args.dataset, args.runseed, val_acc_list.index(max(val_acc_list)), test_acc_list[val_acc_list.index(max(val_acc_list))])
-    with open(exp_path + '{}_log.csv'.format(args.dataset),'a+') as f:
-        f.write('\n')
-        f.write(logs)
-
-    if not args.filename == "":
-        writer.close()
+    # 2) Create a DataFrame with per-epoch curves and final test replicated
+    epochs = list(range(1, len(val_acc_list) + 1))
+    df = pd.DataFrame({
+        "epoch": epochs,
+        "train": train_acc_list,
+        "valid": val_acc_list,
+        "test": [test_acc] * len(epochs),
+    })
+    csv_path = os.path.join(exp_path, f"seed{args.runseed}.csv")
+    df.to_csv(csv_path, index=False)
+    print(f"Saved per-epoch curves with final test to: {csv_path}")
+    # 3) Also append a one-line summary log
+    summary = (
+        f"Dataset:{args.dataset}, Seed:{args.runseed}, "
+        f"BestEpoch:{best_epoch}, BestVal:{best_val:.6f}, FinalTest:{test_acc:.6f}"
+    )
+    log_path = os.path.join(exp_path, f"{args.dataset}_log.csv")
+    with open(log_path, "a+") as f:
+        f.write("\n" + summary)
+    print(f"Appended summary to: {log_path}")
 
 if __name__ == "__main__":
     main()

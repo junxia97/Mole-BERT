@@ -8,13 +8,14 @@ import torch.nn.functional as F
 import torch.optim as optim
 from tqdm import tqdm
 import numpy as np
+import os
 from model import GNN, DiscreteGNN, GNNDecoder
 from sklearn.metrics import roc_auc_score
 from splitters import scaffold_split, random_split, random_scaffold_split
 import pandas as pd
 from util import MaskAtom
 from torch_geometric.nn import global_add_pool, global_mean_pool, global_max_pool
-from tensorboardX import SummaryWriter
+from torch.utils.tensorboard import SummaryWriter
 criterion = nn.CrossEntropyLoss()
 import timeit
 NUM_NODE_ATTR = 119 
@@ -179,7 +180,7 @@ def train_vae(args, epoch, model_list, loader, optimizer_list, device):
 
 def main():
     parser = argparse.ArgumentParser(description='PyTorch implementation of pre-training of graph neural networks')
-    parser.add_argument('--device', type=int, default=5,
+    parser.add_argument('--device', type=int, default=0,
                         help='which gpu to use if any (default: 0)')
     parser.add_argument('--batch_size', type=int, default=256,
                         help='input batch size for training (default: 256)')
@@ -223,9 +224,18 @@ def main():
 
     print("num layer: %d mask rate: %f mask edge: %d" %(args.num_layer, args.mask_rate, args.edge))
     #set up dataset and transform function.
-    dataset = MoleculeDataset("/root/Mole-BERT-plus/dataset/" + args.dataset, dataset=args.dataset)
+    dataset = MoleculeDataset(
+        os.path.join("dataset", args.dataset),
+        dataset=args.dataset
+    )
     loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=True, num_workers = args.num_workers)
-    model = DiscreteGNN(args.num_layer, args.emb_dim).to(device)
+    model = DiscreteGNN(
+    num_layer=args.num_layer,
+    emb_dim=args.emb_dim,
+    num_tokens=args.num_tokens,      # ← the missing argument
+    JK=args.JK,
+    drop_ratio=args.dropout_ratio,
+    gnn_type=args.gnn_type).to(device)
     if args.input_model_file is not None and args.input_model_file != "":
         model.load_state_dict(torch.load(args.input_model_file))
         print("Resume training from:", args.input_model_file)
@@ -267,6 +277,7 @@ def main():
     for epoch in range(1, args.epochs+1):
         print("====epoch " + str(epoch))
         train_loss = train_vae(args, epoch, model_list, loader, optimizer_list, device)
+        #if this is a frsh training, save the checkpoint 
         if not resume:
             if epoch == args.epochs:
                 torch.save(model.state_dict(), output_file + f"vqencoder.pth")
