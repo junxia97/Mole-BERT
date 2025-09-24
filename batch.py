@@ -18,7 +18,7 @@ class BatchMasking(Data):
         r"""Constructs a batch object from a python list holding
         :class:`torch_geometric.data.Data` objects.
         The assignment vector :obj:`batch` is created on the fly."""
-        keys = [set(data.keys) for data in data_list]
+        keys = [set(data.keys()) for data in data_list]
         keys = list(set.union(*keys))
         assert 'batch' not in keys
 
@@ -34,7 +34,7 @@ class BatchMasking(Data):
         for i, data in enumerate(data_list):
             num_nodes = data.num_nodes
             batch.batch.append(torch.full((num_nodes, ), i, dtype=torch.long))
-            for key in data.keys:
+            for key in data.keys():
                 item = data[key]
                 if key in ['edge_index', 'masked_atom_indices']:
                     item = item + cumsum_node
@@ -83,7 +83,7 @@ class BatchAE(Data):
         r"""Constructs a batch object from a python list holding
         :class:`torch_geometric.data.Data` objects.
         The assignment vector :obj:`batch` is created on the fly."""
-        keys = [set(data.keys) for data in data_list]
+        keys = [set(data.keys()) for data in data_list]
         keys = list(set.union(*keys))
         assert 'batch' not in keys
 
@@ -98,7 +98,7 @@ class BatchAE(Data):
         for i, data in enumerate(data_list):
             num_nodes = data.num_nodes
             batch.batch.append(torch.full((num_nodes, ), i, dtype=torch.long))
-            for key in data.keys:
+            for key in data.keys():
                 item = data[key]
                 if key in ['edge_index', 'negative_edge_index']:
                     item = item + cumsum_node

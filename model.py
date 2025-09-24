@@ -7,6 +7,7 @@ import torch.nn.functional as F
 from torch_scatter import scatter_add
 from torch_geometric.nn.inits import glorot, zeros
 
+
 num_atom_type = 120 #including the extra mask tokens
 num_chirality_tag = 3
 
@@ -69,7 +70,7 @@ class GNNDecoder(torch.nn.Module):
             self.dec = torch.nn.Linear(hidden_dim, out_dim)
         else:
             raise NotImplementedError(f"{gnn_type}")
-        self.dec_token = torch.nn.Parameter(torch.zeros([1, hidden_dim]))
+        self.dec_token = torch.nn.Parameter(torch.zeros([1, hidden_dim])) # this is used to mask atoms 
         self.enc_to_dec = torch.nn.Linear(hidden_dim, hidden_dim, bias=False)    
         self.activation = torch.nn.PReLU() 
         self.temp = 0.2
@@ -78,8 +79,8 @@ class GNNDecoder(torch.nn.Module):
         if self._dec_type == "linear":
             out = self.dec(x)
         else:
-            x = self.activation(x)
-            x = self.enc_to_dec(x)
+            x = self.activation(x) #though usually applied after linear transformation, applying it first can distort feature space
+            x = self.enc_to_dec(x) # the embeddings are adjusted on the way from encoder → decoder to make the decoder’s predictions more accurate.
             # x[mask_node_indices] = 0
             # x[mask_node_indices] = self.dec_token
             out = self.conv(x, edge_index, edge_attr)
@@ -423,10 +424,19 @@ class DiscreteGNN(torch.nn.Module):
         return node_representation
 
     @torch.no_grad()
-    def get_codebook_indices(self, *argv):
-        logits = self(*argv)
-        codebook_indices = logits.argmax(dim = -1)
-        return codebook_indices
+    # [MOD-phase0]
+    #the original codebook indices 
+    # def get_codebook_indices(self,*argv):
+    #     logits = self(*argv)
+    #     codebook_indices = logits.argmax(dim = -1)
+    #     return codebook_indices
+
+    def get_codebook_indices(self, x,edge_index,edge_attr,vq_layer):
+        h = self.forward(x,edge_index,edge_attr)
+        tokens_ids = vq_layer.get_code_indices(x,h)
+        return tokens_ids.long()
+
+        
 
     def from_pretrained(self, model_file):
         #self.gnn = GNN(self.num_layer, self.emb_dim, JK = self.JK, drop_ratio = self.drop_ratio)
@@ -462,6 +472,7 @@ class GNN_graphpred(torch.nn.Module):
         self.gnn = GNN(num_layer, emb_dim, JK, drop_ratio, gnn_type = gnn_type)
 
         #Different kind of graph pooling
+        #graph_pool:[batch_size, self.mult * emb_dim]
         if graph_pooling == "sum":
             self.pool = global_add_pool
         elif graph_pooling == "mean":
@@ -474,8 +485,9 @@ class GNN_graphpred(torch.nn.Module):
             else:
                 self.pool = GlobalAttention(gate_nn = torch.nn.Linear(emb_dim, 1))
         elif graph_pooling[:-1] == "set2set":
-            set2set_iter = int(graph_pooling[-1])
+            set2set_iter = int(graph_pooling[-1]) # set the number of processing steps
             if self.JK == "concat":
+                #set2set(built-in trainable LSTM pooling function-->graph embedding). it takes (number of chanels, num of LSTM steps)
                 self.pool = Set2Set((self.num_layer + 1) * emb_dim, set2set_iter)
             else:
                 self.pool = Set2Set(emb_dim, set2set_iter)
@@ -506,7 +518,7 @@ class GNN_graphpred(torch.nn.Module):
         else:
             raise ValueError("unmatched number of arguments.")
 
-        node_representation = self.gnn(x, edge_index, edge_attr)
+        node_representation = self.gnn(x, edge_index, edge_attr) # graph-level node representation
 
         return self.graph_pred_linear(self.pool(node_representation, batch)), node_representation
 
